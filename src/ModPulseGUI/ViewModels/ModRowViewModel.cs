@@ -351,6 +351,40 @@ public sealed partial class ModRowViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// What the mod means for a Fika headless client, from the community headless list. Only set when Fika is installed.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HeadlessTag), nameof(HeadlessTip))]
+    private HeadlessRole? _headless;
+
+    /// <summary>"Headless" for mods required on the headless client, "Not on headless" for ones it doesn't need.</summary>
+    public string? HeadlessTag
+    {
+        get
+        {
+            return Headless switch
+            {
+                HeadlessRole.Required => "Headless",
+                HeadlessRole.NotNeeded => "Not on headless",
+                _ => null,
+            };
+        }
+    }
+
+    public string? HeadlessTip
+    {
+        get
+        {
+            return Headless switch
+            {
+                HeadlessRole.Required => "Also install this on your Fika headless client: the headless client needs it (community headless list).",
+                HeadlessRole.NotNeeded => "Your Fika headless client doesn't need this mod (community headless list).",
+                _ => null,
+            };
+        }
+    }
+
     /// <summary>Where the ignore entry for this mod's update comes from (null when not ignored).</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanUnignore), nameof(CanReportMismatch))]

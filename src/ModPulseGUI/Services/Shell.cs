@@ -1,7 +1,8 @@
 using System.Diagnostics;
 using System.IO;
-using System.Windows;
-using Microsoft.Win32;
+using Avalonia.Controls;
+using Avalonia.Input.Platform;
+using Avalonia.Platform.Storage;
 
 namespace ModPulse.Gui.Services;
 
@@ -11,27 +12,30 @@ public interface IShell
     /// <summary>Opens an http(s) link in the default browser.</summary>
     void OpenUrl(string url);
 
-    /// <summary>Opens a folder in Explorer (or selects a file in it).</summary>
+    /// <summary>Opens a folder in the file manager (selecting the file on Windows).</summary>
     void OpenInExplorer(string path);
 
     /// <summary>Asks the user for a folder; null when cancelled.</summary>
-    string? PickFolder(string? startPath);
+    Task<string?> PickFolderAsync(string? startPath);
 
     /// <summary>Puts text on the clipboard.</summary>
-    void CopyText(string text);
+    Task CopyTextAsync(string text);
+
+    /// <summary>Puts files on the clipboard (paste them into Discord or a folder); false when that isn't possible.</summary>
+    Task<bool> CopyFilesAsync(IReadOnlyList<string> paths);
 
     /// <summary>Asks a yes/no question.</summary>
-    bool Confirm(string title, string message);
+    Task<bool> ConfirmAsync(string title, string message);
 
     /// <summary>Shows a message with an OK button.</summary>
-    void Inform(string title, string message);
+    Task InformAsync(string title, string message);
 
     /// <summary>Asks for one line of text (masked when <paramref name="isSecret"/>); null when cancelled.</summary>
-    string? Ask(string title, string message, string? initial = null, bool isSecret = false, string okText = "OK");
+    Task<string?> AskAsync(string title, string message, string? initial = null, bool isSecret = false, string okText = "OK");
 }
 
-/// <summary>The real Windows implementation.</summary>
-public sealed class WindowsShell : IShell
+/// <summary>The real implementation for Windows and Linux. Dialogs are owned by the main window.</summary>
+public sealed class DesktopShell(Func<Window?> mainWindow) : IShell
 {
     public void OpenUrl(string url)
     {
@@ -43,75 +47,130 @@ public sealed class WindowsShell : IShell
             return;
         }
 
-        TryStart(new ProcessStartInfo(url) { UseShellExecute = true });
+        OpenWithSystem(url);
     }
 
     public void OpenInExplorer(string path)
     {
-        if (File.Exists(path))
+        if (OperatingSystem.IsWindows())
         {
-            TryStart(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+            if (File.Exists(path))
+            {
+                TryStart(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+            }
+            else if (Directory.Exists(path))
+            {
+                TryStart(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
+            }
+
+            return;
         }
-        else if (Directory.Exists(path))
+
+        // Linux file managers don't agree on "select this file"; open its folder.
+        var folder = File.Exists(path) ? Path.GetDirectoryName(path) : path;
+        if (folder is not null && Directory.Exists(folder))
         {
-            TryStart(new ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true });
+            OpenWithSystem(folder);
         }
     }
 
-    public string? PickFolder(string? startPath)
+    public async Task<string?> PickFolderAsync(string? startPath)
     {
-        var dialog = new OpenFolderDialog { Title = "Choose your SPT folder (the game root)" };
+        if (mainWindow()?.StorageProvider is not { CanPickFolder: true } storage)
+        {
+            return null;
+        }
+
+        var options = new FolderPickerOpenOptions { Title = "Choose your SPT folder (the game root)" };
         if (!string.IsNullOrWhiteSpace(startPath) && Directory.Exists(startPath))
         {
-            dialog.InitialDirectory = startPath;
+            options.SuggestedStartLocation = await storage.TryGetFolderFromPathAsync(startPath);
         }
 
-        return dialog.ShowDialog(Application.Current?.MainWindow) == true ? dialog.FolderName : null;
+        var picked = await storage.OpenFolderPickerAsync(options);
+        return picked.Count > 0 ? picked[0].TryGetLocalPath() : null;
     }
 
-    public void CopyText(string text)
+    public async Task CopyTextAsync(string text)
     {
+        if (mainWindow()?.Clipboard is { } clipboard)
+        {
+            await clipboard.SetTextAsync(text);
+        }
+    }
+
+    public async Task<bool> CopyFilesAsync(IReadOnlyList<string> paths)
+    {
+        if (mainWindow() is not { Clipboard: { } clipboard, StorageProvider: { } storage })
+        {
+            return false;
+        }
+
         try
         {
-            Clipboard.SetText(text);
+            var files = new List<IStorageItem>();
+            foreach (var path in paths)
+            {
+                if (await storage.TryGetFileFromPathAsync(path) is { } file)
+                {
+                    files.Add(file);
+                }
+            }
+
+            if (files.Count == 0)
+            {
+                return false;
+            }
+
+            await clipboard.SetFilesAsync(files);
+            return true;
         }
-        catch (System.Runtime.InteropServices.ExternalException)
+        catch (Exception ex) when (ex is NotSupportedException or InvalidOperationException or PlatformNotSupportedException)
         {
-            // The clipboard can be briefly locked by another app; not worth an error.
+            return false;
         }
     }
 
-    public bool Confirm(string title, string message)
+    public async Task<bool> ConfirmAsync(string title, string message)
     {
-        return MessageBox.Show(
-                Application.Current?.MainWindow!,
-                message,
-                title,
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Question
-            )
-            == MessageBoxResult.Yes;
+        return await MessageDialog.ShowAsync(mainWindow(), title, message, "Yes", "No") == true;
     }
 
-    public void Inform(string title, string message)
+    public async Task InformAsync(string title, string message)
     {
-        MessageBox.Show(Application.Current?.MainWindow!, message, title, MessageBoxButton.OK, MessageBoxImage.Information);
+        await MessageDialog.ShowAsync(mainWindow(), title, message, "OK", cancelText: null);
     }
 
-    public string? Ask(string title, string message, string? initial = null, bool isSecret = false, string okText = "OK")
+    public Task<string?> AskAsync(string title, string message, string? initial = null, bool isSecret = false, string okText = "OK")
     {
-        return InputDialog.Ask(title, message, initial, isSecret, okText);
+        return InputDialog.AskAsync(mainWindow(), title, message, initial, isSecret, okText);
+    }
+
+    private static void OpenWithSystem(string target)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            TryStart(new ProcessStartInfo(target) { UseShellExecute = true });
+        }
+        else if (OperatingSystem.IsMacOS())
+        {
+            TryStart(new ProcessStartInfo("open", [target]));
+        }
+        else
+        {
+            TryStart(new ProcessStartInfo("xdg-open", [target]));
+        }
     }
 
     private static void TryStart(ProcessStartInfo info)
     {
         try
         {
-            Process.Start(info);
+            Process.Start(info)?.Dispose();
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
-            // Nothing useful to do if the shell refuses.
+            // Nothing useful to do if the system refuses.
         }
     }
 }

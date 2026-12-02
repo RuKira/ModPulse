@@ -1,0 +1,30 @@
+name: Suggest headless mods
+description: Suggest entries for the community headless list (mods a Fika headless client needs, or doesn't need).
+title: "[Headless] "
+labels: ["headless"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        When Fika is installed, ModPulse marks these mods **Headless** (`"role": "Required"`: the headless client needs
+        it too, e.g. AI mods) or **Not on headless** (`"role": "NotNeeded"`: e.g. UI, audio or visual-only mods). Mods
+        are identified by their plugin `guid`.
+  - type: textarea
+    id: mods
+    attributes:
+      label: Entries
+      description: JSON entries (guid, name, role, Forge URL).
+      render: json
+      placeholder: |
+        [
+          { "guid": "com.author.mymod", "name": "My Mod", "role": "Required", "forgeUrl": "https://sp-mod.com/mod/1234/my-mod" }
+        ]
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Why
+      description: Where this is stated (mod page, author, Fika docs), or what breaks with or without it on headless.
+    validations:
+      required: true

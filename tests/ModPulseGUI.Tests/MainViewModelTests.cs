@@ -272,13 +272,13 @@ public sealed class MainViewModelTests : IDisposable
     }
 
     [Fact]
-    public void Opening_many_update_pages_asks_first()
+    public async Task Opening_many_update_pages_asks_first()
     {
         var vm = Create();
         vm.ShowResult(Completed(Enumerable.Range(1, 6).Select(i => TestMods.WithUpdate($"Mod {i}", id: i)).ToArray()));
         _shell.ConfirmAnswer = false;
 
-        vm.OpenAllUpdatePagesCommand.Execute(null);
+        await vm.OpenAllUpdatePagesCommand.ExecuteAsync(null);
 
         Assert.Equal(1, _shell.ConfirmCount);
         Assert.Empty(_shell.OpenedUrls);
@@ -334,31 +334,43 @@ public sealed class MainViewModelTests : IDisposable
 
         public void OpenInExplorer(string path) { }
 
-        public string? PickFolder(string? startPath)
+        public Task<string?> PickFolderAsync(string? startPath)
         {
-            return null;
+            return Task.FromResult<string?>(null);
         }
 
-        public void CopyText(string text) { }
+        public Task CopyTextAsync(string text)
+        {
+            return Task.CompletedTask;
+        }
 
-        public bool Confirm(string title, string message)
+        public List<string> CopiedFiles { get; } = [];
+
+        public Task<bool> CopyFilesAsync(IReadOnlyList<string> paths)
+        {
+            CopiedFiles.AddRange(paths);
+            return Task.FromResult(true);
+        }
+
+        public Task<bool> ConfirmAsync(string title, string message)
         {
             ConfirmCount++;
-            return ConfirmAnswer;
+            return Task.FromResult(ConfirmAnswer);
         }
 
         public Queue<string?> AskAnswers { get; } = new();
 
         public List<string> Informed { get; } = [];
 
-        public void Inform(string title, string message)
+        public Task InformAsync(string title, string message)
         {
             Informed.Add(message);
+            return Task.CompletedTask;
         }
 
-        public string? Ask(string title, string message, string? initial = null, bool isSecret = false, string okText = "OK")
+        public Task<string?> AskAsync(string title, string message, string? initial = null, bool isSecret = false, string okText = "OK")
         {
-            return AskAnswers.Count > 0 ? AskAnswers.Dequeue() : null;
+            return Task.FromResult(AskAnswers.Count > 0 ? AskAnswers.Dequeue() : null);
         }
     }
 }

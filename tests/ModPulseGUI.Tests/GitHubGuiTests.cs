@@ -249,26 +249,38 @@ public sealed class GitHubGuiTests : IDisposable
 
         public void OpenInExplorer(string path) { }
 
-        public string? PickFolder(string? startPath)
+        public Task<string?> PickFolderAsync(string? startPath)
         {
-            return null;
+            return Task.FromResult<string?>(null);
         }
 
-        public void CopyText(string text) { }
-
-        public bool Confirm(string title, string message)
+        public Task CopyTextAsync(string text)
         {
-            return true;
+            return Task.CompletedTask;
         }
 
-        public void Inform(string title, string message)
+        public List<string> CopiedFiles { get; } = [];
+
+        public Task<bool> CopyFilesAsync(IReadOnlyList<string> paths)
+        {
+            CopiedFiles.AddRange(paths);
+            return Task.FromResult(true);
+        }
+
+        public Task<bool> ConfirmAsync(string title, string message)
+        {
+            return Task.FromResult(true);
+        }
+
+        public Task InformAsync(string title, string message)
         {
             Informed.Add(message);
+            return Task.CompletedTask;
         }
 
-        public string? Ask(string title, string message, string? initial = null, bool isSecret = false, string okText = "OK")
+        public Task<string?> AskAsync(string title, string message, string? initial = null, bool isSecret = false, string okText = "OK")
         {
-            return Answers.Count > 0 ? Answers.Dequeue() : null;
+            return Task.FromResult(Answers.Count > 0 ? Answers.Dequeue() : null);
         }
     }
 

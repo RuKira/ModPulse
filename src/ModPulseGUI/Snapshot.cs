@@ -1,10 +1,12 @@
 #if DEBUG
 using System.IO;
-using System.Windows;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
-using System.Windows.Threading;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
 using ModPulse.Gui.ViewModels;
+using ModPulse.Services;
 
 namespace ModPulse.Gui;
 
@@ -17,13 +19,9 @@ internal static class Snapshot
     public static async Task RunAsync(MainWindow window, MainViewModel viewModel, string outDir, string gamePath)
     {
         Directory.CreateDirectory(outDir);
-        window.WindowStartupLocation = WindowStartupLocation.Manual;
-        window.Left = -20000;
-        window.Top = -20000;
+        window.WindowState = WindowState.Normal;
         window.Width = 1360;
         window.Height = 860;
-        window.ShowActivated = false;
-        window.Show();
 
         await Settle();
         Save(window, Path.Combine(outDir, "0-welcome.png"));
@@ -51,8 +49,9 @@ internal static class Snapshot
         Save(window, Path.Combine(outDir, "4-addons.png"));
         viewModel.ModFilter = string.Empty;
 
-        // Details pane on the first mod of the All mods tab.
-        viewModel.SelectedMod = viewModel.Incompatible.FirstOrDefault() ?? viewModel.Updates.FirstOrDefault() ?? viewModel.AllMods.FirstOrDefault();
+        // Details pane on the first incompatible or updatable mod.
+        viewModel.SelectedMod =
+            viewModel.Incompatible.FirstOrDefault() ?? viewModel.Updates.FirstOrDefault() ?? viewModel.AllMods.FirstOrDefault();
         await Settle();
         Save(window, Path.Combine(outDir, "3-details.png"));
 
@@ -72,47 +71,51 @@ internal static class Snapshot
             "owner/repo",
             isSecret: false,
             okText: "Link"
-        )
-        {
-            Owner = window,
-        };
-        dialog.Show();
+        );
+        dialog.Show(window);
         await Settle();
         Save(dialog, Path.Combine(outDir, "6-link-dialog.png"));
         dialog.Close();
 
+        // Dependency tree, fully expanded.
+        viewModel.SelectedMod = null;
+        viewModel.SelectedTabIndex = 3;
+        viewModel.ExpandAllDependenciesCommand.Execute(null);
+        await Settle();
+        Save(window, Path.Combine(outDir, "7-dependencies-expanded.png"));
+
+        // All mods filtered to headless tags (only when Fika is installed).
+        viewModel.SelectedTabIndex = 6;
+        viewModel.ModFilter = "headless";
+        await Settle();
+        Save(window, Path.Combine(outDir, "8-headless.png"));
+        viewModel.ModFilter = string.Empty;
+
         File.WriteAllText(Path.Combine(outDir, "summary.md"), viewModel.BuildSummary());
-        Application.Current.Shutdown();
+        File.WriteAllLines(
+            Path.Combine(outDir, "support-files.txt"),
+            SupportFiles.Find(ModPulse.Utils.SptLayout.Resolve(gamePath)!).Select(f => $"{f.Label}: {f.Path}")
+        );
+
+        if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        {
+            desktop.Shutdown();
+        }
     }
 
     private static async Task Settle()
     {
-        await Dispatcher.CurrentDispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
-        await Task.Delay(250);
-        await Dispatcher.CurrentDispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+        await Task.Delay(300);
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
     }
 
-    private static void Save(Window window, string path)
+    private static void Save(TopLevel window, string path)
     {
-        // The window's root visual (inside the OS frame) includes the content's margins.
-        var content = (FrameworkElement)VisualTreeHelper.GetChild(window, 0);
-        var width = (int)Math.Ceiling(content.ActualWidth);
-        var height = (int)Math.Ceiling(content.ActualHeight);
-        var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
-
-        // Paint the window background first: the content itself is transparent.
-        var visual = new DrawingVisual();
-        using (var dc = visual.RenderOpen())
-        {
-            dc.DrawRectangle(window.Background, null, new Rect(0, 0, width, height));
-            dc.DrawRectangle(new VisualBrush(content), null, new Rect(0, 0, width, height));
-        }
-
-        bitmap.Render(visual);
-        var encoder = new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(bitmap));
-        using var stream = File.Create(path);
-        encoder.Save(stream);
+        var size = new PixelSize((int)Math.Ceiling(window.Bounds.Width), (int)Math.Ceiling(window.Bounds.Height));
+        using var bitmap = new RenderTargetBitmap(size);
+        bitmap.Render(window);
+        bitmap.Save(path, new PngBitmapEncoderOptions());
     }
 }
 #endif

@@ -73,6 +73,12 @@ public sealed class GuiSettingsStore(string? filePath = null) : IGuiSettingsStor
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_filePath)!);
             File.WriteAllText(_filePath, JsonSerializer.Serialize(settings, JsonOptions));
+
+            // Outside Windows the GitHub token isn't encrypted, so keep the file private to the user.
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(_filePath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

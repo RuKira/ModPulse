@@ -1,0 +1,25 @@
+name: Suggest GitHub sources
+description: Suggest entries for the community GitHub list (off-Forge mods ModPulse checks against their GitHub releases).
+title: "[GitHub source] "
+labels: ["github-sources"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ModPulse fills this in when you choose to suggest a GitHub link. Each entry links an installed mod that isn't on
+        the Forge (`key` is its GUID) to the repository (`repo`, as `owner/repo`) whose releases it publishes on.
+  - type: textarea
+    id: sources
+    attributes:
+      label: Entries
+      description: JSON entries pre-filled by ModPulse.
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Anything that helps confirm the repository is the mod's official source (e.g. where the author links it).
+    validations:
+      required: false

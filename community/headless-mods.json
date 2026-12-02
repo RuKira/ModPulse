@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "mods": [
+    { "guid": "me.sol.sain", "name": "SAIN", "role": "Required" },
+    { "guid": "xyz.drakia.bigbrain", "name": "BigBrain", "role": "Required" },
+    { "guid": "xyz.drakia.waypoints", "name": "Waypoints", "role": "Required" }
+  ]
+}

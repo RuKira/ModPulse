@@ -1,3 +1,4 @@
+using CommunityToolkit.Mvvm.ComponentModel;
 using ModPulse.Gui.Services;
 using ModPulse.Models;
 using ModPulse.Services.Interfaces;
@@ -148,8 +149,22 @@ public sealed record MissingDependencyItem(
 public sealed record DependencyConflictItem(string ModName, string Description);
 
 /// <summary>A node in the dependency tree.</summary>
-public sealed class DependencyNodeItem
+public sealed partial class DependencyNodeItem : ObservableObject
 {
+    /// <summary>Whether the node shows its children (bound to the tree item; set by Expand all / Collapse all).</summary>
+    [ObservableProperty]
+    private bool _isExpanded;
+
+    /// <summary>This node and every node below it.</summary>
+    public IEnumerable<DependencyNodeItem> SelfAndDescendants()
+    {
+        yield return this;
+        foreach (var node in Children.SelectMany(c => c.SelfAndDescendants()))
+        {
+            yield return node;
+        }
+    }
+
     public required string Name { get; init; }
 
     public required string Version { get; init; }
@@ -173,7 +188,7 @@ public sealed class DependencyNodeItem
             return [];
         }
 
-        return result.RootMods.Where(r => r.Children.Count > 0).Select(Convert).OrderBy(n => n.Name).ToList();
+        return result.RootMods.Where(r => r.Children.Count > 0).Select(Convert).OrderBy(n => n.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     private static DependencyNodeItem Convert(DependencyNode node)

@@ -19,6 +19,8 @@
     <EmbeddedResource Include="..\..\community\ignored-updates.json" LogicalName="ModPulse.Community.ignored-updates.json" />
     <!-- Community GitHub links for off-Forge mods (see BuiltInGitHubSources). -->
     <EmbeddedResource Include="..\..\community\github-sources.json" LogicalName="ModPulse.Community.github-sources.json" />
+    <!-- Community list of mods required (or not needed) on a Fika headless client (see HeadlessList). -->
+    <EmbeddedResource Include="..\..\community\headless-mods.json" LogicalName="ModPulse.Community.headless-mods.json" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="FuzzySharp" Version="2.0.2" />

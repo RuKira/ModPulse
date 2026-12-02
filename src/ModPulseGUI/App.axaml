@@ -1,0 +1,22 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:ModPulse.Gui"
+             x:Class="ModPulse.Gui.App"
+             RequestedThemeVariant="Dark"
+             Name="ModPulse">
+    <!-- Colors and brushes are added in App.axaml.cs from the active palette (see Themes/Palette.cs). -->
+    <Application.Resources>
+        <local:EqualsConverter x:Key="Equals" />
+        <local:HasValueConverter x:Key="HasValue" />
+        <local:StatusBrushConverter x:Key="StatusBrush" />
+        <local:LogLevelBrushConverter x:Key="LogLevelBrush" />
+        <local:InstalledBrushConverter x:Key="InstalledBrush" />
+        <FontFamily x:Key="Font.Ui">Segoe UI Variable Text, Segoe UI, fonts:Inter#Inter, $Default</FontFamily>
+        <FontFamily x:Key="Font.Mono">Cascadia Mono, Consolas, DejaVu Sans Mono, Liberation Mono, monospace</FontFamily>
+    </Application.Resources>
+    <Application.Styles>
+        <FluentTheme />
+        <StyleInclude Source="avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml" />
+        <StyleInclude Source="avares://ModPulseGUI/Themes/Styles.axaml" />
+    </Application.Styles>
+</Application>

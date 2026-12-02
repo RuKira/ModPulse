@@ -1,0 +1,691 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="ModPulse.Gui.MainWindow"
+        Title="ModPulse"
+        MinWidth="1000" MinHeight="640"
+        Icon="avares://ModPulseGUI/Assets/modpulse.ico">
+
+    <Window.KeyBindings>
+        <KeyBinding Gesture="F5" Command="{Binding CheckCommand}" />
+        <KeyBinding Gesture="Escape" Command="{Binding CheckCancelCommand}" />
+    </Window.KeyBindings>
+
+    <Window.Resources>
+        <!-- Status pill used in every grid and the details pane. -->
+        <DataTemplate x:Key="StatusPill">
+            <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                <Border Classes="pill"
+                        BorderBrush="{Binding StatusKind, Converter={StaticResource StatusBrush}, ConverterParameter=TextDim}">
+                    <TextBlock Text="{Binding StatusText}" FontWeight="SemiBold"
+                               Foreground="{Binding StatusKind, Converter={StaticResource StatusBrush}}" />
+                </Border>
+                <Border Classes="pill" Padding="7,1" BorderBrush="{DynamicResource Brush.Legacy}"
+                        IsVisible="{Binding IsLegacy}"
+                        ToolTip.Tip="Legacy SPT (below 3.11): the installed version is assumed to match your SPT, and only updates Forge confirms for your SPT version are offered.">
+                    <TextBlock Text="Legacy" Foreground="{DynamicResource Brush.Legacy}" />
+                </Border>
+                <Border Classes="pill" Padding="7,1" BorderBrush="{DynamicResource Brush.Info}"
+                        ToolTip.Tip="{Binding RelationText}"
+                        IsVisible="{Binding RelationTag, Converter={StaticResource HasValue}}">
+                    <TextBlock Text="{Binding RelationTag}" Foreground="{DynamicResource Brush.Info}" />
+                </Border>
+                <Border Classes="pill" Padding="7,1" BorderBrush="{DynamicResource Brush.Accent}"
+                        ToolTip.Tip="{Binding HeadlessTip}"
+                        IsVisible="{Binding HeadlessTag, Converter={StaticResource HasValue}}">
+                    <TextBlock Text="{Binding HeadlessTag}" Foreground="{DynamicResource Brush.Accent}" />
+                </Border>
+            </StackPanel>
+        </DataTemplate>
+
+        <!-- Activity log line. -->
+        <DataTemplate x:Key="LogLine">
+            <Grid ColumnDefinitions="64,14,*">
+                <TextBlock Classes="mono" Text="{Binding TimeText}" Foreground="{DynamicResource Brush.TextDim}" FontSize="12" />
+                <Ellipse Grid.Column="1" Width="6" Height="6" VerticalAlignment="Center"
+                         Fill="{Binding Level, Converter={StaticResource LogLevelBrush}}" />
+                <TextBlock Grid.Column="2" Text="{Binding Text}" TextWrapping="Wrap" Foreground="{DynamicResource Brush.TextMuted}" />
+            </Grid>
+        </DataTemplate>
+    </Window.Resources>
+
+    <Grid Margin="20,14,20,10" RowDefinitions="Auto,Auto,*,Auto">
+
+        <!-- ================= Header: brand, folder, actions ================= -->
+        <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,24,0">
+                <Path Data="M 0,12 L 6,12 L 9,3 L 14,21 L 18,8 L 21,12 L 28,12" Stroke="{DynamicResource Brush.Accent}"
+                      StrokeThickness="2.4" StrokeJoin="Round" StrokeLineCap="Round"
+                      VerticalAlignment="Center" Margin="0,0,10,0" />
+                <TextBlock Text="ModPulse" Classes="title" VerticalAlignment="Center" />
+            </StackPanel>
+
+            <Grid Grid.Column="1" VerticalAlignment="Center" ColumnDefinitions="*,Auto">
+                <TextBox Name="PathBox" Text="{Binding GamePath}" FontSize="13.5"
+                         PlaceholderText="Your SPT folder (the one with EscapeFromTarkov.exe)"
+                         AutomationProperties.Name="SPT folder">
+                    <TextBox.KeyBindings>
+                        <KeyBinding Gesture="Enter" Command="{Binding CheckCommand}" />
+                    </TextBox.KeyBindings>
+                </TextBox>
+                <Button Name="RecentButton" Grid.Column="1" Margin="6,0,0,0" Padding="10,7" Content="Recent ▾"
+                        Click="RecentButton_Click" ToolTip.Tip="Recently checked installs"
+                        IsVisible="{Binding RecentPaths.Count, Converter={StaticResource HasValue}}" />
+            </Grid>
+
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="10,0,0,0" VerticalAlignment="Center" Spacing="8">
+                <Button Content="Browse…" Command="{Binding BrowseCommand}" />
+                <Button Content="Check mods" Command="{Binding CheckCommand}" Classes="primary" MinWidth="120"
+                        HorizontalContentAlignment="Center" ToolTip.Tip="Check this install (F5)"
+                        IsVisible="{Binding !IsRunning}" />
+                <Button Content="Cancel" Command="{Binding CheckCancelCommand}" MinWidth="120"
+                        HorizontalContentAlignment="Center" ToolTip.Tip="Stop the check (Esc)"
+                        IsVisible="{Binding IsRunning}" />
+            </StackPanel>
+
+            <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,8,0,0" Spacing="20">
+                <CheckBox Content="Fresh from Forge" IsChecked="{Binding RefreshFromForge}"
+                          ToolTip.Tip="Ignore cached Forge answers for this check (slower). Fresh answers are still saved for next time." />
+                <CheckBox Content="Fetch the latest community ignore list" IsChecked="{Binding FetchCommunityIgnores}"
+                          ToolTip.Tip="The community list of known version mismatches (mods whose DLL reports an older version than their Forge release) is built into ModPulse and always applies. Tick this to also download entries added since this build." />
+            </StackPanel>
+        </Grid>
+
+        <!-- ================= Install summary chips ================= -->
+        <Grid Grid.Row="1" Margin="0,12,0,0" ColumnDefinitions="*,Auto" IsVisible="{Binding HasInstallInfo}">
+            <WrapPanel>
+                <Border Classes="chip">
+                    <TextBlock Text="{Binding SptVersionText}" FontWeight="SemiBold" />
+                </Border>
+                <Border Classes="chip">
+                    <TextBlock Text="{Binding ServerFolderText}" Foreground="{DynamicResource Brush.TextMuted}" />
+                </Border>
+                <Border Classes="chip" BorderBrush="{DynamicResource Brush.Info}"
+                        IsVisible="{Binding ForgeStandInText, Converter={StaticResource HasValue}}"
+                        ToolTip.Tip="The Forge doesn't list your exact SPT patch, so mods are checked against the newest patch it knows in the same minor version. Mods for that patch work on yours.">
+                    <TextBlock Text="{Binding ForgeStandInText}" Foreground="{DynamicResource Brush.Info}" />
+                </Border>
+                <Border Classes="chip" BorderBrush="{DynamicResource Brush.Bad}"
+                        IsVisible="{Binding VoidSupportText, Converter={StaticResource HasValue}}"
+                        ToolTip.Tip="{Binding VoidSupportDetail}">
+                    <TextBlock Text="{Binding VoidSupportText}" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Bad}" />
+                </Border>
+                <Border Classes="chip" BorderBrush="{DynamicResource Brush.Legacy}" IsVisible="{Binding IsLegacy}"
+                        ToolTip.Tip="SPT below 3.11 is Legacy: mods are assumed to match your SPT, and only updates Forge confirms for your exact SPT version are offered.">
+                    <TextBlock Text="Legacy SPT" Foreground="{DynamicResource Brush.Legacy}" />
+                </Border>
+                <Border Classes="chip" BorderBrush="{DynamicResource Brush.Update}"
+                        IsVisible="{Binding SptUpdateText, Converter={StaticResource HasValue}}">
+                    <Button Classes="link" Content="{Binding SptUpdateText}" Foreground="{DynamicResource Brush.Update}"
+                            Command="{Binding OpenUrlCommand}" CommandParameter="{Binding SptUpdateUrl}" />
+                </Border>
+                <Border Classes="chip" BorderBrush="{DynamicResource Brush.Accent}"
+                        IsVisible="{Binding ModPulseUpdateText, Converter={StaticResource HasValue}}">
+                    <Button Classes="link" Content="{Binding ModPulseUpdateText}"
+                            Command="{Binding OpenUrlCommand}" CommandParameter="{Binding ModPulseUpdateUrl}" />
+                </Border>
+            </WrapPanel>
+            <TextBlock Grid.Column="1" Text="{Binding LastCheckedText}" Foreground="{DynamicResource Brush.TextDim}"
+                       VerticalAlignment="Center" />
+        </Grid>
+
+        <!-- ================= Main content ================= -->
+        <Grid Grid.Row="2" Margin="0,16,0,0">
+
+            <!-- Welcome -->
+            <Border Classes="card" MaxWidth="640" VerticalAlignment="Center" Padding="28,24"
+                    IsVisible="{Binding State, Converter={StaticResource Equals}, ConverterParameter=Welcome}">
+                <StackPanel>
+                    <TextBlock Text="Check your SPT mods" Classes="title" />
+                    <TextBlock Classes="muted" Margin="0,10,0,0" FontSize="14" LineHeight="21">
+                        Pick your SPT folder and press <Bold>Check mods</Bold>. ModPulse reads your installed server
+                        and client mods, asks the Forge about updates and compatibility, and checks dependencies.
+                        It never changes your files.
+                    </TextBlock>
+                    <TextBlock Classes="muted" Margin="0,14,0,0"
+                               Text="Supports SPT 3.9 to 4.1. Installs below 3.11 are checked as Legacy." />
+                    <Button Content="Choose SPT folder…" Command="{Binding BrowseCommand}" HorizontalAlignment="Left"
+                            Margin="0,20,0,0" Classes="primary" />
+                </StackPanel>
+            </Border>
+
+            <!-- Running -->
+            <Grid RowDefinitions="Auto,*"
+                  IsVisible="{Binding State, Converter={StaticResource Equals}, ConverterParameter=Running}">
+                <Border Classes="card" Padding="22,18">
+                    <StackPanel>
+                        <TextBlock Text="{Binding StageTitle}" Classes="section" FontSize="17" />
+                        <Grid Margin="0,14,0,0" ColumnDefinitions="*,Auto">
+                            <ProgressBar Value="{Binding ProgressValue}" Maximum="{Binding ProgressTotal}"
+                                         IsIndeterminate="{Binding IsProgressIndeterminate}" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" Classes="mono" Text="{Binding ProgressText}" Margin="12,0,0,0" MinWidth="70"
+                                       TextAlignment="Right" Foreground="{DynamicResource Brush.TextMuted}" />
+                        </Grid>
+                        <TextBlock Classes="muted" Margin="0,12,0,0" FontSize="12"
+                                   Text="The Forge limits how fast it answers, so a first check can take a few minutes. Repeat checks use the cache and take seconds." />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Row="1" Classes="card" Margin="0,12,0,0">
+                    <ListBox Name="RunningLog" Classes="log" ItemsSource="{Binding Activity}"
+                             ItemTemplate="{StaticResource LogLine}"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
+                </Border>
+            </Grid>
+
+            <!-- Stopped early -->
+            <Grid RowDefinitions="Auto,*"
+                  IsVisible="{Binding State, Converter={StaticResource Equals}, ConverterParameter=Stopped}">
+                <Border Classes="card" Padding="22,18" Classes.error="{Binding StoppedIsError}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding StoppedTitle}" Classes="section" />
+                        <TextBlock Text="{Binding StoppedMessage}" Classes="muted" Margin="0,8,0,0" FontSize="14" />
+                    </StackPanel>
+                </Border>
+                <Border Grid.Row="1" Classes="card" Margin="0,12,0,0"
+                        IsVisible="{Binding Activity.Count, Converter={StaticResource HasValue}}">
+                    <ListBox Classes="log" ItemsSource="{Binding Activity}" ItemTemplate="{StaticResource LogLine}"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
+                </Border>
+            </Grid>
+
+            <!-- Results -->
+            <Grid ColumnDefinitions="*,Auto"
+                  IsVisible="{Binding State, Converter={StaticResource Equals}, ConverterParameter=Results}">
+
+                <TabControl SelectedIndex="{Binding SelectedTabIndex}">
+
+                    <!-- Overview -->
+                    <TabItem Header="Overview">
+                        <Grid RowDefinitions="Auto,Auto,Auto,*">
+                            <TextBlock Text="{Binding Headline}" Classes="title" FontSize="18" TextWrapping="Wrap" Margin="2,0,0,14" />
+                            <Border Grid.Row="1" Classes="card" Padding="14,10" Margin="0,0,0,14" BorderBrush="{DynamicResource Brush.Bad}"
+                                    IsVisible="{Binding VoidSupportText, Converter={StaticResource HasValue}}">
+                                <TextBlock TextWrapping="Wrap">
+                                    <Run Text="{Binding VoidSupportText}" FontWeight="SemiBold" Foreground="{DynamicResource Brush.Bad}" /><Run Text=": " Foreground="{DynamicResource Brush.Bad}" />
+                                    <Run Text="{Binding VoidSupportDetail}" Foreground="{DynamicResource Brush.TextMuted}" />
+                                </TextBlock>
+                            </Border>
+                            <UniformGrid Grid.Row="2" Rows="1" Margin="0,0,-12,0">
+                                <Button Classes="tile" Command="{Binding SelectTabCommand}" CommandParameter="6">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding AllMods.Count}" Classes="statNumber" />
+                                        <TextBlock Text="Mods" Classes="statLabel" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Classes="tile" Command="{Binding SelectTabCommand}" CommandParameter="1">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Updates.Count}" Classes="statNumber" Foreground="{DynamicResource Brush.Update}" />
+                                        <TextBlock Text="Updates" Classes="statLabel" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Classes="tile" Command="{Binding SelectTabCommand}" CommandParameter="2">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Incompatible.Count}" Classes="statNumber" Foreground="{DynamicResource Brush.Bad}" />
+                                        <TextBlock Text="Incompatible" Classes="statLabel" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Classes="tile" Command="{Binding SelectTabCommand}" CommandParameter="3">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding DependencyIssueCount}" Classes="statNumber" />
+                                        <TextBlock Text="Dependency issues" Classes="statLabel" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Classes="tile" Command="{Binding SelectTabCommand}" CommandParameter="4">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding NotOnForge.Count}" Classes="statNumber" Foreground="{DynamicResource Brush.Info}" />
+                                        <TextBlock Text="Off Forge" Classes="statLabel" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Classes="tile" Command="{Binding SelectTabCommand}" CommandParameter="5">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Problems.Count}" Classes="statNumber" />
+                                        <TextBlock Text="Install notes" Classes="statLabel" />
+                                    </StackPanel>
+                                </Button>
+                            </UniformGrid>
+                            <Border Grid.Row="3" Classes="card" Margin="0,14,0,0">
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Top" Text="Activity" Classes="section" Margin="0,0,0,8" />
+                                    <ListBox Classes="log" ItemsSource="{Binding Activity}" ItemTemplate="{StaticResource LogLine}"
+                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
+                                </DockPanel>
+                            </Border>
+                        </Grid>
+                    </TabItem>
+
+                    <!-- Updates -->
+                    <TabItem>
+                        <TabItem.Header>
+                            <TextBlock><Run Text="Updates" /><Run Text="  " /><Run Text="{Binding Updates.Count}" Foreground="{DynamicResource Brush.TextDim}" /></TextBlock>
+                        </TabItem.Header>
+                        <DockPanel>
+                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                                <Button DockPanel.Dock="Right" Content="Open all update pages" Command="{Binding OpenAllUpdatePagesCommand}" />
+                                <TextBlock Classes="muted" VerticalAlignment="Center" Margin="2,0,16,0">
+                                    <Run Text="Use" /> <Run Text="Ignore" FontWeight="SemiBold" /> <Run Text="when the newer version is the files you already have (the mod's DLL just reports an old version). GitHub releases don't list SPT versions, so check those before updating." />
+                                    <Run Text="{Binding IgnoredCount, StringFormat='{}{0} ignored (see All mods).'}" Foreground="{DynamicResource Brush.TextDim}" />
+                                </TextBlock>
+                            </DockPanel>
+                            <Grid>
+                                <TextBlock Text="No updates. Everything matched on the Forge is current." Classes="empty"
+                                           IsVisible="{Binding Updates.Count, Converter={StaticResource HasValue}, ConverterParameter=invert}" />
+                                <DataGrid ItemsSource="{Binding Updates}" SelectionChanged="Grid_SelectionChanged"
+                                          IsVisible="{Binding Updates.Count, Converter={StaticResource HasValue}}">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="MOD" Binding="{Binding Name}" Width="2*" />
+                                        <DataGridTextColumn Header="AUTHOR" Binding="{Binding Author}" Width="*" />
+                                        <DataGridTextColumn Header="INSTALLED" Binding="{Binding InstalledVersion}" Width="118" />
+                                        <DataGridTextColumn Header="LATEST" Binding="{Binding LatestVersion}" Width="100" />
+                                        <DataGridTemplateColumn Header="STATUS" Width="160" SortMemberPath="StatusKind"
+                                                                CellTemplate="{StaticResource StatusPill}" />
+                                        <DataGridTemplateColumn Header="" Width="250">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                                        <Button Classes="small" Content="Download"
+                                                                Command="{Binding $parent[Window].DataContext.OpenUrlCommand}"
+                                                                CommandParameter="{Binding DownloadUrl}"
+                                                                IsVisible="{Binding DownloadUrl, Converter={StaticResource HasValue}}" />
+                                                        <Button Classes="small" Content="{Binding PageLabel}"
+                                                                Command="{Binding $parent[Window].DataContext.OpenUrlCommand}"
+                                                                CommandParameter="{Binding PageUrl}"
+                                                                IsVisible="{Binding PageUrl, Converter={StaticResource HasValue}}" />
+                                                        <Button Classes="small" Content="Ignore"
+                                                                IsVisible="{Binding CanIgnore}"
+                                                                ToolTip.Tip="Mark this update as a false positive: the newer version is the files you already have."
+                                                                Command="{Binding $parent[Window].DataContext.IgnoreUpdateCommand}"
+                                                                CommandParameter="{Binding}" />
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </Grid>
+                        </DockPanel>
+                    </TabItem>
+
+                    <!-- Incompatible -->
+                    <TabItem>
+                        <TabItem.Header>
+                            <TextBlock><Run Text="Incompatible" /><Run Text="  " /><Run Text="{Binding Incompatible.Count}" Foreground="{DynamicResource Brush.TextDim}" /></TextBlock>
+                        </TabItem.Header>
+                        <Grid>
+                            <TextBlock Text="No compatibility problems. Every matched mod supports your SPT version." Classes="empty"
+                                       IsVisible="{Binding Incompatible.Count, Converter={StaticResource HasValue}, ConverterParameter=invert}" />
+                            <DataGrid Classes="wrapRows" ItemsSource="{Binding Incompatible}" SelectionChanged="Grid_SelectionChanged"
+                                      IsVisible="{Binding Incompatible.Count, Converter={StaticResource HasValue}}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="MOD" Binding="{Binding Name}" Width="*" />
+                                    <DataGridTextColumn Header="INSTALLED" Binding="{Binding InstalledVersion}" Width="118" />
+                                    <DataGridTemplateColumn Header="WHY" Width="2*">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding Reason}" TextWrapping="Wrap" Margin="0,8"
+                                                           Foreground="{DynamicResource Brush.TextMuted}" />
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTemplateColumn Header="" Width="230">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                                    <Button Classes="small"
+                                                            Content="{Binding CompatibleVersion, StringFormat='Get {0}'}"
+                                                            Command="{Binding $parent[Window].DataContext.OpenUrlCommand}"
+                                                            CommandParameter="{Binding DownloadUrl}"
+                                                            IsVisible="{Binding DownloadUrl, Converter={StaticResource HasValue}}" />
+                                                    <Button Classes="small" Content="Forge page"
+                                                            Command="{Binding $parent[Window].DataContext.OpenUrlCommand}"
+                                                            CommandParameter="{Binding ForgeUrl}" />
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
+                    </TabItem>
+
+                    <!-- Dependencies -->
+                    <TabItem>
+                        <TabItem.Header>
+                            <TextBlock><Run Text="Dependencies" /><Run Text="  " /><Run Text="{Binding DependencyIssueCount}" Foreground="{DynamicResource Brush.TextDim}" /></TextBlock>
+                        </TabItem.Header>
+                        <Grid ColumnDefinitions="*,16,*">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <StackPanel>
+                                    <TextBlock Text="Missing" Classes="section" Margin="2,0,0,8" />
+                                    <TextBlock Text="Nothing missing. Every required mod is installed." Classes="empty"
+                                               IsVisible="{Binding MissingDependencies.Count, Converter={StaticResource HasValue}, ConverterParameter=invert}" />
+                                    <ItemsControl ItemsSource="{Binding MissingDependencies}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Classes="card" Padding="14,10" Margin="0,0,0,8" BorderBrush="{DynamicResource Brush.Bad}">
+                                                    <DockPanel>
+                                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                                            <Button Classes="small" Content="Download"
+                                                                    Command="{Binding $parent[Window].DataContext.OpenUrlCommand}"
+                                                                    CommandParameter="{Binding DownloadUrl}"
+                                                                    IsVisible="{Binding DownloadUrl, Converter={StaticResource HasValue}}" />
+                                                            <Button Classes="small" Content="Forge page"
+                                                                    Command="{Binding $parent[Window].DataContext.OpenUrlCommand}"
+                                                                    CommandParameter="{Binding ForgeUrl}"
+                                                                    IsVisible="{Binding ForgeUrl, Converter={StaticResource HasValue}}" />
+                                                        </StackPanel>
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+                                                            <TextBlock Foreground="{DynamicResource Brush.TextMuted}" Text="{Binding Detail}" TextWrapping="Wrap" />
+                                                        </StackPanel>
+                                                    </DockPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+
+                                    <TextBlock Text="Version conflicts" Classes="section" Margin="2,16,0,8" />
+                                    <TextBlock Text="No conflicts." Classes="empty"
+                                               IsVisible="{Binding DependencyConflicts.Count, Converter={StaticResource HasValue}, ConverterParameter=invert}" />
+                                    <ItemsControl ItemsSource="{Binding DependencyConflicts}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Classes="card" Padding="14,10" Margin="0,0,0,8" BorderBrush="{DynamicResource Brush.Update}">
+                                                    <StackPanel>
+                                                        <TextBlock Text="{Binding ModName}" FontWeight="SemiBold" />
+                                                        <TextBlock Text="{Binding Description}" Classes="muted" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </ScrollViewer>
+
+                            <DockPanel Grid.Column="2">
+                                <DockPanel DockPanel.Dock="Top" Margin="2,0,0,8">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="14" VerticalAlignment="Center"
+                                                IsVisible="{Binding DependencyTree.Count, Converter={StaticResource HasValue}}">
+                                        <Button Classes="link" Content="Expand all" Command="{Binding ExpandAllDependenciesCommand}" />
+                                        <Button Classes="link" Content="Collapse all" Command="{Binding CollapseAllDependenciesCommand}" />
+                                    </StackPanel>
+                                    <TextBlock Text="Dependency tree" Classes="section" />
+                                </DockPanel>
+                                <TextBlock DockPanel.Dock="Top" Classes="muted" FontSize="12" Margin="2,0,0,8"
+                                           Text="Mods that depend on other mods. Mods with no dependencies aren't listed." />
+                                <TreeView ItemsSource="{Binding DependencyTree}">
+                                    <TreeView.Styles>
+                                        <Style Selector="TreeViewItem">
+                                            <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}" />
+                                        </Style>
+                                    </TreeView.Styles>
+                                    <TreeView.ItemTemplate>
+                                        <TreeDataTemplate ItemsSource="{Binding Children}">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <TextBlock Text="{Binding Name}" Foreground="{Binding IsInstalled, Converter={StaticResource InstalledBrush}}" />
+                                                <TextBlock Text="{Binding Version}" Foreground="{DynamicResource Brush.TextDim}" />
+                                                <TextBlock Text="{Binding StateText}" Foreground="{DynamicResource Brush.Bad}" />
+                                            </StackPanel>
+                                        </TreeDataTemplate>
+                                    </TreeView.ItemTemplate>
+                                </TreeView>
+                            </DockPanel>
+                        </Grid>
+                    </TabItem>
+
+                    <!-- Off Forge -->
+                    <TabItem>
+                        <TabItem.Header>
+                            <TextBlock><Run Text="Off Forge" /><Run Text="  " /><Run Text="{Binding NotOnForge.Count}" Foreground="{DynamicResource Brush.TextDim}" /></TextBlock>
+                        </TabItem.Header>
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Top" Classes="muted" Margin="2,0,0,10">
+                                <Run Text="ModPulse couldn't find these on the Forge. Usually the mod isn't published there, or both its GUID and name differ from the Forge listing. Addons and plugins bundled with another mod are listed under All mods." />
+                                <LineBreak />
+                                <Run Text="Published on GitHub? Use" /> <Run Text="Link GitHub repo" FontWeight="SemiBold" /> <Run Text="and ModPulse checks its releases for updates (GitHub doesn't list SPT versions, so it can't check compatibility)." />
+                            </TextBlock>
+                            <Grid>
+                                <TextBlock Text="Every mod was found on the Forge." Classes="empty"
+                                           IsVisible="{Binding NotOnForge.Count, Converter={StaticResource HasValue}, ConverterParameter=invert}" />
+                                <DataGrid ItemsSource="{Binding NotOnForge}" SelectionChanged="Grid_SelectionChanged"
+                                          IsVisible="{Binding NotOnForge.Count, Converter={StaticResource HasValue}}">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="MOD" Binding="{Binding Name}" Width="2*" />
+                                        <DataGridTextColumn Header="AUTHOR" Binding="{Binding Author}" Width="*" />
+                                        <DataGridTextColumn Header="INSTALLED" Binding="{Binding InstalledVersion}" Width="118" />
+                                        <DataGridTextColumn Header="LATEST" Binding="{Binding LatestVersion}" Width="100" />
+                                        <DataGridTextColumn Header="SIDE" Binding="{Binding Side}" Width="125" />
+                                        <DataGridTemplateColumn Header="STATUS" Width="170" SortMemberPath="StatusKind"
+                                                                CellTemplate="{StaticResource StatusPill}" />
+                                        <DataGridTemplateColumn Header="" Width="150">
+                                            <DataGridTemplateColumn.CellTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                                        <Button Classes="small" Content="Release"
+                                                                Command="{Binding $parent[Window].DataContext.OpenUrlCommand}"
+                                                                CommandParameter="{Binding GitHubReleaseUrl}"
+                                                                IsVisible="{Binding GitHubReleaseUrl, Converter={StaticResource HasValue}}" />
+                                                        <Button Classes="small" Content="Link GitHub repo"
+                                                                ToolTip.Tip="Link this mod to its GitHub repository to check its releases for updates."
+                                                                Command="{Binding $parent[Window].DataContext.LinkGitHubCommand}"
+                                                                CommandParameter="{Binding}"
+                                                                IsVisible="{Binding !IsGitHubLinked}" />
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </DataGridTemplateColumn.CellTemplate>
+                                        </DataGridTemplateColumn>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </Grid>
+                        </DockPanel>
+                    </TabItem>
+
+                    <!-- Install notes -->
+                    <TabItem>
+                        <TabItem.Header>
+                            <TextBlock><Run Text="Install notes" /><Run Text="  " /><Run Text="{Binding Problems.Count}" Foreground="{DynamicResource Brush.TextDim}" /></TextBlock>
+                        </TabItem.Header>
+                        <Grid>
+                            <TextBlock Text="No install problems found." Classes="empty"
+                                       IsVisible="{Binding Problems.Count, Converter={StaticResource HasValue}, ConverterParameter=invert}" />
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <ItemsControl ItemsSource="{Binding Problems}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Classes="card" Classes.severe="{Binding IsSevere}" Padding="14,10" Margin="0,0,0,8">
+                                                <DockPanel>
+                                                    <Button DockPanel.Dock="Right" Classes="small" Content="Show in folder"
+                                                            VerticalAlignment="Center" Margin="12,0,0,0"
+                                                            Command="{Binding $parent[Window].DataContext.ShowInExplorerCommand}"
+                                                            CommandParameter="{Binding Path}"
+                                                            IsVisible="{Binding Path, Converter={StaticResource HasValue}}" />
+                                                    <StackPanel>
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <Border Classes="pill kind" Margin="0,0,8,0">
+                                                                <TextBlock Text="{Binding KindText}" />
+                                                            </Border>
+                                                            <TextBlock Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                                        </StackPanel>
+                                                        <TextBlock Text="{Binding Detail}" Classes="muted" Margin="0,6,0,0" />
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Grid>
+                    </TabItem>
+
+                    <!-- All mods -->
+                    <TabItem>
+                        <TabItem.Header>
+                            <TextBlock><Run Text="All mods" /><Run Text="  " /><Run Text="{Binding AllMods.Count}" Foreground="{DynamicResource Brush.TextDim}" /></TextBlock>
+                        </TabItem.Header>
+                        <DockPanel>
+                            <TextBox Name="FilterBox" DockPanel.Dock="Top" Margin="0,0,0,10" Width="420" HorizontalAlignment="Left"
+                                     PlaceholderText="Filter by name, author, GUID, status or &quot;headless&quot; (Ctrl+F)"
+                                     AutomationProperties.Name="Filter mods"
+                                     Text="{Binding ModFilter}" />
+                            <DataGrid ItemsSource="{Binding AllModsView}" SelectionChanged="Grid_SelectionChanged">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="MOD" Binding="{Binding Name}" Width="2*" />
+                                    <DataGridTextColumn Header="AUTHOR" Binding="{Binding Author}" Width="*" />
+                                    <DataGridTextColumn Header="SIDE" Binding="{Binding Side}" Width="125" />
+                                    <DataGridTextColumn Header="INSTALLED" Binding="{Binding InstalledVersion}" Width="118" />
+                                    <DataGridTextColumn Header="LATEST" Binding="{Binding LatestVersion}" Width="100" />
+                                    <DataGridTemplateColumn Header="STATUS" Width="180" SortMemberPath="StatusKind"
+                                                            CellTemplate="{StaticResource StatusPill}" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
+                    </TabItem>
+                </TabControl>
+
+                <!-- Details pane -->
+                <Border Grid.Column="1" Width="340" Margin="16,0,0,0" Classes="card" Padding="18,16"
+                        IsVisible="{Binding SelectedMod, Converter={StaticResource HasValue}}">
+                    <DockPanel DataContext="{Binding SelectedMod}">
+                        <Grid DockPanel.Dock="Top">
+                            <TextBlock Text="{Binding Name}" Classes="section" FontSize="16" TextWrapping="Wrap" Margin="0,0,32,0" />
+                            <Button HorizontalAlignment="Right" VerticalAlignment="Top" Padding="7,2" Content="✕"
+                                    ToolTip.Tip="Close" Click="CloseDetails_Click" />
+                        </Grid>
+                        <WrapPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
+                            <WrapPanel.Styles>
+                                <Style Selector="Button">
+                                    <Setter Property="Margin" Value="0,0,6,6" />
+                                </Style>
+                            </WrapPanel.Styles>
+                            <Button Classes="small" Content="Download"
+                                    Command="{Binding $parent[Window].DataContext.OpenUrlCommand}"
+                                    CommandParameter="{Binding DownloadUrl}"
+                                    IsVisible="{Binding DownloadUrl, Converter={StaticResource HasValue}}" />
+                            <Button Classes="small" Content="Forge page"
+                                    Command="{Binding $parent[Window].DataContext.OpenUrlCommand}"
+                                    CommandParameter="{Binding ForgeUrl}"
+                                    IsVisible="{Binding ForgeUrl, Converter={StaticResource HasValue}}" />
+                            <Button Classes="small" Content="GitHub"
+                                    Command="{Binding $parent[Window].DataContext.OpenUrlCommand}"
+                                    CommandParameter="{Binding GitHubRepoUrl}"
+                                    IsVisible="{Binding GitHubRepoUrl, Converter={StaticResource HasValue}}" />
+                            <Button Classes="small" Content="Source code"
+                                    Command="{Binding $parent[Window].DataContext.OpenUrlCommand}"
+                                    CommandParameter="{Binding SourceCodeUrl}"
+                                    IsVisible="{Binding SourceCodeUrl, Converter={StaticResource HasValue}}" />
+                            <Button Classes="small" Content="Show in folder"
+                                    Command="{Binding $parent[Window].DataContext.ShowInExplorerCommand}"
+                                    CommandParameter="{Binding FilePath}" />
+                            <Button Classes="small" Content="Ignore update"
+                                    Command="{Binding $parent[Window].DataContext.IgnoreUpdateCommand}"
+                                    CommandParameter="{Binding}" IsVisible="{Binding CanIgnore}" />
+                            <Button Classes="small" Content="Stop ignoring"
+                                    Command="{Binding $parent[Window].DataContext.UnignoreUpdateCommand}"
+                                    CommandParameter="{Binding}" IsVisible="{Binding CanUnignore}" />
+                            <Button Classes="small" Content="Report mismatch"
+                                    ToolTip.Tip="Suggest this version mismatch for the community ignore list (opens a pre-filled GitHub issue for you to review and submit)."
+                                    Command="{Binding $parent[Window].DataContext.ReportMismatchCommand}"
+                                    CommandParameter="{Binding}" IsVisible="{Binding CanReportMismatch}" />
+                            <Button Classes="small" Content="{Binding LinkGitHubLabel}"
+                                    Command="{Binding $parent[Window].DataContext.LinkGitHubCommand}"
+                                    CommandParameter="{Binding}" IsVisible="{Binding CanLinkGitHub}" />
+                            <Button Classes="small" Content="Remove GitHub link"
+                                    Command="{Binding $parent[Window].DataContext.UnlinkGitHubCommand}"
+                                    CommandParameter="{Binding}" IsVisible="{Binding CanUnlinkGitHub}" />
+                        </WrapPanel>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="0,10,0,0">
+                            <StackPanel>
+                                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource StatusPill}" HorizontalAlignment="Left" />
+                                <TextBlock Text="{Binding Reason}" Classes="value" Margin="0,8,0,0" />
+                                <TextBlock Text="{Binding UpdateDependencyNote}" Classes="muted" Margin="0,6,0,0"
+                                           IsVisible="{Binding UpdateDependencyNote, Converter={StaticResource HasValue}}" />
+
+                                <TextBlock Text="BELONGS TO" Classes="label" IsVisible="{Binding RelationText, Converter={StaticResource HasValue}}" />
+                                <TextBlock Text="{Binding RelationText}" Classes="value" IsVisible="{Binding RelationText, Converter={StaticResource HasValue}}" />
+
+                                <TextBlock Text="GITHUB" Classes="label" IsVisible="{Binding GitHubText, Converter={StaticResource HasValue}}" />
+                                <TextBlock Text="{Binding GitHubText}" Classes="value" IsVisible="{Binding GitHubText, Converter={StaticResource HasValue}}" />
+                                <Button Classes="link" FontSize="12" HorizontalAlignment="Left" Content="{Binding GitHubReleaseText}"
+                                        Command="{Binding $parent[Window].DataContext.OpenUrlCommand}"
+                                        CommandParameter="{Binding GitHubReleaseUrl}"
+                                        IsVisible="{Binding GitHubReleaseUrl, Converter={StaticResource HasValue}}" />
+
+                                <TextBlock Text="AUTHOR" Classes="label" />
+                                <TextBlock Text="{Binding Author}" Classes="value" />
+
+                                <TextBlock Text="VERSIONS" Classes="label" />
+                                <TextBlock Classes="value">
+                                    <Run Text="Installed" Foreground="{DynamicResource Brush.TextMuted}" /> <Run Text="{Binding InstalledVersion}" />
+                                    <Run Text="  ·  Latest" Foreground="{DynamicResource Brush.TextMuted}" /> <Run Text="{Binding LatestVersion}" />
+                                </TextBlock>
+                                <TextBlock Classes="muted" FontSize="12"
+                                           IsVisible="{Binding InstalledSptConstraint, Converter={StaticResource HasValue}}"
+                                           Text="{Binding InstalledSptConstraint, StringFormat='Installed version is built for SPT {0}'}" />
+
+                                <TextBlock Text="SIDE" Classes="label" />
+                                <TextBlock Text="{Binding Side}" Classes="value" />
+
+                                <TextBlock Text="GUID" Classes="label" />
+                                <TextBox Text="{Binding Guid, Mode=OneWay}" IsReadOnly="True" Padding="6,4"
+                                         FontFamily="{DynamicResource Font.Mono}" FontSize="12" />
+
+                                <TextBlock Text="FILE" Classes="label" />
+                                <TextBlock Text="{Binding FilePath}" Classes="muted" FontSize="12" />
+                                <TextBlock Text="{Binding PairedFilePath}" Classes="muted" FontSize="12" Margin="0,4,0,0"
+                                           IsVisible="{Binding PairedFilePath, Converter={StaticResource HasValue}}" />
+
+                                <TextBlock Text="LEGACY" Classes="label" IsVisible="{Binding LegacyNote, Converter={StaticResource HasValue}}" />
+                                <TextBlock Text="{Binding LegacyNote}" Classes="muted" IsVisible="{Binding LegacyNote, Converter={StaticResource HasValue}}" />
+
+                                <TextBlock Text="LOAD WARNINGS" Classes="label" IsVisible="{Binding LoadWarnings, Converter={StaticResource HasValue}}" />
+                                <ItemsControl ItemsSource="{Binding LoadWarnings}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding}" Classes="muted" Margin="0,0,0,4" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </DockPanel>
+                </Border>
+            </Grid>
+        </Grid>
+
+        <!-- ================= Footer ================= -->
+        <DockPanel Grid.Row="3" Margin="0,12,0,0">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="18">
+                <Button Classes="link" Content="Copy for support" Command="{Binding CopySupportFilesCommand}"
+                        ToolTip.Tip="Copy the server log, profile, BepInEx log, client log and a ModPulse summary to the clipboard, ready to paste into Discord. Your profile includes your account name."
+                        IsVisible="{Binding CanCopySupportFiles}" />
+                <Button Classes="link" Content="Copy summary" Command="{Binding CopySummaryCommand}"
+                        ToolTip.Tip="Copy a Markdown summary (for Discord or a bug report)"
+                        IsVisible="{Binding State, Converter={StaticResource Equals}, ConverterParameter=Results}" />
+                <Button Classes="link" Content="{Binding GitHubTokenLabel}" Command="{Binding SetGitHubTokenCommand}"
+                        ToolTip.Tip="Optional GitHub token for checking off-Forge mods linked to GitHub (raises the hourly limit)" />
+                <Button Classes="link" Content="Open log" Command="{Binding OpenLogFolderCommand}" />
+                <Button Classes="link" Content="Clear Forge cache" Command="{Binding ClearCacheCommand}" />
+            </StackPanel>
+            <TextBlock Text="{Binding AppVersionText}" Foreground="{DynamicResource Brush.TextDim}" FontSize="12" VerticalAlignment="Center" />
+        </DockPanel>
+    </Grid>
+
+    <Window.Styles>
+        <Style Selector="Border.card.error">
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Bad}" />
+        </Style>
+        <Style Selector="Border.card.severe">
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Bad}" />
+        </Style>
+        <Style Selector="Border.kind">
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.TextDim}" />
+        </Style>
+        <Style Selector="Border.kind > TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource Brush.TextMuted}" />
+        </Style>
+        <Style Selector="Border.card.severe Border.kind">
+            <Setter Property="BorderBrush" Value="{DynamicResource Brush.Bad}" />
+        </Style>
+        <Style Selector="Border.card.severe Border.kind > TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource Brush.Bad}" />
+        </Style>
+    </Window.Styles>
+</Window>

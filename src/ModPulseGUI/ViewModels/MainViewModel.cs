@@ -1,8 +1,6 @@
 using System.Collections.ObjectModel;
-using System.ComponentModel;
 using System.IO;
 using System.Text;
-using System.Windows.Data;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using ModPulse.Configuration;
@@ -55,10 +53,6 @@ public sealed partial class MainViewModel : ObservableObject
         _fetchCommunityIgnores = _settings.FetchCommunityIgnores;
         _gamePath = DetectStartPath() ?? _settings.RecentPaths.FirstOrDefault() ?? string.Empty;
 
-        AllModsView = CollectionViewSource.GetDefaultView(AllMods);
-        AllModsView.Filter = FilterMod;
-        AllModsView.SortDescriptions.Add(new SortDescription(nameof(ModRowViewModel.StatusKind), ListSortDirection.Ascending));
-        AllModsView.SortDescriptions.Add(new SortDescription(nameof(ModRowViewModel.Name), ListSortDirection.Ascending));
     }
 
     public GuiSettings Settings
@@ -167,6 +161,19 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty]
     private string _lastCheckedText = string.Empty;
 
+    /// <summary>"VOID Support" when the install (SPT 4.0+) has mods that aren't from the Forge; null otherwise.</summary>
+    [ObservableProperty]
+    private string? _voidSupportText;
+
+    /// <summary>Why support is void, and which mods cause it.</summary>
+    [ObservableProperty]
+    private string? _voidSupportDetail;
+
+    /// <summary>Copy for support is offered for checked SPT 4.0+ installs (support isn't given for 3.x).</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(CopySupportFilesCommand))]
+    private bool _canCopySupportFiles;
+
     public bool HasInstallInfo
     {
         get { return !string.IsNullOrEmpty(SptVersionText); }
@@ -176,7 +183,30 @@ public sealed partial class MainViewModel : ObservableObject
 
     public ObservableCollection<ModRowViewModel> AllMods { get; } = [];
 
-    public ICollectionView AllModsView { get; }
+    /// <summary>The All mods tab: <see cref="AllMods"/> filtered by <see cref="ModFilter"/>, by status then name.</summary>
+    public ObservableCollection<ModRowViewModel> AllModsView { get; } = [];
+
+    /// <summary>Rebuilds <see cref="AllModsView"/> after the mods, a status or the filter changed.</summary>
+    private void RefreshAllModsView()
+    {
+        var rows = AllMods.Where(FilterMod)
+            .OrderBy(r => r.StatusKind)
+            .ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        // Keep the selection when the selected row is still listed.
+        var selected = SelectedMod;
+        AllModsView.Clear();
+        foreach (var row in rows)
+        {
+            AllModsView.Add(row);
+        }
+
+        if (selected is not null && SelectedMod != selected && AllMods.Contains(selected))
+        {
+            SelectedMod = selected;
+        }
+    }
 
     public ObservableCollection<ModRowViewModel> Updates { get; } = [];
 
@@ -253,7 +283,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     partial void OnModFilterChanged(string value)
     {
-        AllModsView.Refresh();
+        RefreshAllModsView();
     }
 
     // ===== Commands: run =====
@@ -367,11 +397,24 @@ public sealed partial class MainViewModel : ObservableObject
             : null;
         ModPulseUpdateUrl = result.ModPulseUpdate?.DownloadLink ?? AppIdentity.RepositoryUrl + "/releases/latest";
 
+        CanCopySupportFiles = result.Installation is not null && SupportPolicy.IsSupportedSpt(result.SptVersion);
+        var voidMods = SupportPolicy.VoidSupportMods(result);
+        VoidSupportText = voidMods.Count > 0 ? SupportPolicy.VoidSupportLabel : null;
+        VoidSupportDetail = voidMods.Count > 0
+            ? SupportPolicy.VoidSupportSentence(voidMods.Count) + " " + string.Join(", ", voidMods.Select(m => m.DisplayName))
+            : null;
+
         AllMods.Clear();
         var ignoreStore = result.Mods.Any(m => m.UpdateSuppressed) ? _ignoreStoreFactory() : null;
+        var fikaInstalled = HeadlessList.IsFikaInstalled(result.Mods);
         foreach (var mod in result.Mods)
         {
             var row = new ModRowViewModel(mod);
+            if (fikaInstalled)
+            {
+                row.Headless = HeadlessList.Find(mod)?.Role;
+            }
+
             if (ignoreStore is not null && mod.UpdateSuppressed)
             {
                 row.IgnoreSource = ignoreStore.GetIgnoreSource(mod);
@@ -460,7 +503,7 @@ public sealed partial class MainViewModel : ObservableObject
         Fill(NotOnForge, AllMods.Where(m => m.IsOffForge));
         IgnoredCount = AllMods.Count(m => m.StatusKind == ModStatusKind.Ignored);
 
-        AllModsView.Refresh();
+        RefreshAllModsView();
         OnPropertyChanged(nameof(Headline));
         OnPropertyChanged(nameof(UpToDateCount));
         OnPropertyChanged(nameof(DependencyIssueCount));
@@ -476,7 +519,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    private bool FilterMod(object item)
+    private bool FilterMod(ModRowViewModel item)
     {
         if (string.IsNullOrWhiteSpace(ModFilter) || item is not ModRowViewModel row)
         {
@@ -488,7 +531,30 @@ public sealed partial class MainViewModel : ObservableObject
             || row.Author.Contains(filter, StringComparison.OrdinalIgnoreCase)
             || row.Guid.Contains(filter, StringComparison.OrdinalIgnoreCase)
             || row.StatusText.Contains(filter, StringComparison.OrdinalIgnoreCase)
-            || (row.RelationText?.Contains(filter, StringComparison.OrdinalIgnoreCase) ?? false);
+            || (row.RelationText?.Contains(filter, StringComparison.OrdinalIgnoreCase) ?? false)
+            || (row.HeadlessTag?.Contains(filter, StringComparison.OrdinalIgnoreCase) ?? false);
+    }
+
+    /// <summary>Opens every node of the dependency tree.</summary>
+    [RelayCommand]
+    private void ExpandAllDependencies()
+    {
+        SetDependenciesExpanded(true);
+    }
+
+    /// <summary>Closes every node of the dependency tree.</summary>
+    [RelayCommand]
+    private void CollapseAllDependencies()
+    {
+        SetDependenciesExpanded(false);
+    }
+
+    private void SetDependenciesExpanded(bool expanded)
+    {
+        foreach (var node in DependencyTree.SelectMany(n => n.SelfAndDescendants()))
+        {
+            node.IsExpanded = expanded;
+        }
     }
 
     /// <summary>Opens a result tab by index (used by the overview tiles).</summary>
@@ -504,9 +570,9 @@ public sealed partial class MainViewModel : ObservableObject
     // ===== Commands: install picker =====
 
     [RelayCommand]
-    private void Browse()
+    private async Task BrowseAsync()
     {
-        var picked = _shell.PickFolder(GamePath);
+        var picked = await _shell.PickFolderAsync(GamePath);
         if (picked is not null)
         {
             GamePath = picked;
@@ -554,10 +620,10 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand(CanExecute = nameof(CanOpenAllUpdatePages))]
-    private void OpenAllUpdatePages()
+    private async Task OpenAllUpdatePagesAsync()
     {
         var targets = Updates.Where(u => u.StatusKind == ModStatusKind.Update).ToList();
-        if (targets.Count > 5 && !_shell.Confirm("Open update pages", $"Open {targets.Count} browser tabs?"))
+        if (targets.Count > 5 && !await _shell.ConfirmAsync("Open update pages", $"Open {targets.Count} browser tabs?"))
         {
             return;
         }
@@ -671,7 +737,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         var mod = row.Mod;
-        var input = _shell.Ask(
+        var input = await _shell.AskAsync(
             row.IsGitHubLinked ? "Change GitHub repository" : "Link to GitHub",
             $"Where is {mod.DisplayName} published? Paste its GitHub repository (owner/repo) or any github.com link to it. ModPulse checks its releases for updates; it never downloads anything.",
             row.GitHub?.Repo,
@@ -684,7 +750,7 @@ public sealed partial class MainViewModel : ObservableObject
 
         if (!GitHubRepoName.TryParse(input, out var repo))
         {
-            _shell.Inform("Link to GitHub", $"\"{input.Trim()}\" isn't a GitHub repository. Use owner/repo or a github.com link.");
+            await _shell.InformAsync("Link to GitHub", $"\"{input.Trim()}\" isn't a GitHub repository. Use owner/repo or a github.com link.");
             return;
         }
 
@@ -695,10 +761,10 @@ public sealed partial class MainViewModel : ObservableObject
             switch (lookup.Status)
             {
                 case GitHubLookupStatus.NotFound:
-                    _shell.Inform("Link to GitHub", $"{repo} wasn't found on GitHub. Check the spelling (it may be private or renamed).");
+                    await _shell.InformAsync("Link to GitHub", $"{repo} wasn't found on GitHub. Check the spelling (it may be private or renamed).");
                     return;
                 case GitHubLookupStatus.NoReleases
-                    when !_shell.Confirm(
+                    when !await _shell.ConfirmAsync(
                         "Link to GitHub",
                         $"{repo} has no releases or version tags yet, so there's nothing to compare. Link it anyway?"
                     ):
@@ -769,11 +835,11 @@ public sealed partial class MainViewModel : ObservableObject
 
     /// <summary>Saves (or clears) the GitHub token used to check off-Forge mods.</summary>
     [RelayCommand]
-    private void SetGitHubToken()
+    private async Task SetGitHubTokenAsync()
     {
-        var input = _shell.Ask(
+        var input = await _shell.AskAsync(
             "GitHub token",
-            "Optional. Without a token GitHub allows 60 checks an hour, which is plenty for a few linked mods. A personal access token with no scopes (read-only public access) raises that to 5000. It's stored encrypted for your Windows user. Leave empty to remove it.",
+            "Optional. Without a token GitHub allows 60 checks an hour, which is plenty for a few linked mods. A personal access token with no scopes (read-only public access) raises that to 5000. It's stored encrypted for your user account. Leave empty to remove it.",
             null,
             isSecret: true,
             okText: "Save"
@@ -797,9 +863,9 @@ public sealed partial class MainViewModel : ObservableObject
     // ===== Commands: maintenance =====
 
     [RelayCommand]
-    private void ClearCache()
+    private async Task ClearCacheAsync()
     {
-        if (!_shell.Confirm("Clear Forge cache", "Delete cached Forge answers? The next check will ask Forge for everything again (slower)."))
+        if (!await _shell.ConfirmAsync("Clear Forge cache", "Delete cached Forge answers? The next check will ask Forge for everything again (slower)."))
         {
             return;
         }
@@ -819,17 +885,86 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// Copies what SPT support asks for to the clipboard as files: the newest server log, the profile, the BepInEx log,
+    /// the newest client traces log and the ModPulse summary. They're copied to a temporary folder first (so logs the
+    /// game or server still has open can be pasted), and that folder opens when the clipboard can't hold files.
+    /// </summary>
+    [RelayCommand(CanExecute = nameof(CanCopySupportFiles))]
+    private async Task CopySupportFilesAsync()
+    {
+        if (_lastResult?.Installation is not { } install)
+        {
+            return;
+        }
+
+        var found = SupportFiles.Find(install);
+        var folder = Path.Combine(Path.GetTempPath(), "ModPulse-support", _now().ToString("yyyyMMdd-HHmmss"));
+        var copied = new List<string>();
+        var labels = new List<string>();
+        try
+        {
+            Directory.CreateDirectory(folder);
+            foreach (var file in found)
+            {
+                var target = Path.Combine(folder, Path.GetFileName(file.Path));
+                using (var source = new FileStream(file.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var destination = File.Create(target))
+                {
+                    await source.CopyToAsync(destination);
+                }
+
+                copied.Add(target);
+                labels.Add(file.Label);
+            }
+
+            var summary = Path.Combine(folder, "modpulse-summary.md");
+            await File.WriteAllTextAsync(summary, BuildSummary());
+            copied.Add(summary);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Activity.Add(new LogEntry(_now(), RunLogLevel.Warning, $"Couldn't copy every support file: {ex.Message}"));
+        }
+
+        var missing = new[] { "Server log", "Profile", "BepInEx log", "Client log" }.Except(labels).ToList();
+        var missingText = missing.Count > 0 ? $" Not found: {string.Join(", ", missing)}." : string.Empty;
+
+        if (copied.Count > 0 && await _shell.CopyFilesAsync(copied))
+        {
+            Activity.Add(
+                new LogEntry(
+                    _now(),
+                    RunLogLevel.Success,
+                    $"Copied {copied.Count} support files ({string.Join(", ", labels.Append("summary"))}). Paste them into Discord.{missingText}"
+                )
+            );
+        }
+        else
+        {
+            _shell.OpenInExplorer(folder);
+            Activity.Add(
+                new LogEntry(_now(), RunLogLevel.Info, $"Support files are in {folder}; drag them into Discord.{missingText}")
+            );
+        }
+    }
+
     /// <summary>Copies a Markdown summary (for Discord or a bug report) to the clipboard.</summary>
     [RelayCommand]
-    private void CopySummary()
+    private async Task CopySummaryAsync()
     {
-        _shell.CopyText(BuildSummary());
+        await _shell.CopyTextAsync(BuildSummary());
         Activity.Add(new LogEntry(_now(), RunLogLevel.Success, "Summary copied to the clipboard."));
     }
 
     internal string BuildSummary()
     {
         var sb = new StringBuilder();
+        if (VoidSupportDetail is not null)
+        {
+            sb.AppendLine($"**{SupportPolicy.VoidSupportLabel}**: {VoidSupportDetail}");
+        }
+
         sb.AppendLine($"**ModPulse check**: {SptVersionText}{(IsLegacy ? " (Legacy)" : string.Empty)}, {AllMods.Count} mods");
         sb.AppendLine(Headline);
 

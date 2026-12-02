@@ -6,8 +6,9 @@ downloads, installs or changes anything in your game folder.
 
 It comes in two versions with the same checks:
 
-- **ModPulseGUI**: a desktop app. Pick your SPT folder, press *Check mods*, and browse the results by tab.
-- **ModPulseCLI**: a command-line tool, for those who prefer a console.
+- **ModPulseGUI**: a desktop app for Windows and Linux. Pick your SPT folder, press *Check mods*, and browse the
+  results by tab.
+- **ModPulseCLI**: a command-line tool for Windows, for those who prefer a console.
 
 Supports SPT **3.9 through 4.1**. Based on SPT-Check-Mods by Refringe (MIT).
 
@@ -16,12 +17,13 @@ AI Assisted with the planning of the GUI version, the Front-end of the WPF app, 
 
 ## Install
 
-1. Download `ModPulseGUI-win-x64.zip` and/or `ModPulseCLI-win-x64.zip` from
-   [Releases](https://github.com/RuKira/ModPulse/releases/latest).
-2. Unzip. Each is a single standalone exe with nothing else to install (the .NET runtime is bundled).
+1. Download from [Releases](https://github.com/RuKira/ModPulse/releases/latest):
+   - Windows: `ModPulseGUI-win-x64.zip` and/or `ModPulseCLI-win-x64.zip`
+   - Linux: `ModPulseGUI-linux-x64.tar.gz` (GUI only)
+2. Unpack. Each is a single standalone program with nothing else to install (the .NET runtime is bundled).
 3. Run it:
-   - **GUI**: run `ModPulseGUI.exe` from anywhere, choose your SPT folder and press *Check mods*. Recent folders are
-     remembered.
+   - **GUI**: run `ModPulseGUI-win-x64.exe` (or `./ModPulseGUI-linux-x64`) from anywhere, choose your SPT folder and
+     press *Check mods*. Recent folders are remembered. On Linux, pick the game folder inside your Wine/Proton prefix.
    - **CLI**: put `ModPulseCLI.exe` in your SPT folder (next to `EscapeFromTarkov.exe`) and run it, or run it from
      anywhere with the folder as the first argument:
 
@@ -54,8 +56,30 @@ the cache and take seconds (see [Cache and data](#cache-and-data)).
 - **SPT and ModPulse updates.** A newer SPT patch for your version, and a newer ModPulse release.
 
 In the GUI the results are split into tabs: Overview, Updates, Incompatible, Dependencies, Off Forge, Install notes
-and All mods. Every list is sorted A–Z, in the CLI too. Each mod has a details pane with its Forge page, download link, source code and its folder on disk.
-*Copy summary* puts a plain-text report on your clipboard.
+and All mods. Every list is sorted A–Z, in the CLI too. Each mod has a details pane with its Forge page, download
+link, source code and its folder on disk. The dependency tree has *Expand all* / *Collapse all*. *Copy summary* puts a
+plain-text report on your clipboard.
+
+## Getting support (SPT 4.0 and 4.1)
+
+Official SPT support is only given for SPT 4.0 and newer, so these only appear there:
+
+- **VOID Support.** Mods that aren't on the Forge (GitHub-linked ones included) mean official support can't help with
+  the setup. The GUI shows a red *VOID Support* chip and a note on the Overview listing those mods; the CLI prints it
+  at the end of the check, and it heads the copied summary.
+- **Copy for support** (GUI footer). One click puts the files supporters ask for on your clipboard, ready to paste
+  into Discord: the newest server log (`<server>/user/logs/spt/spt<date>.log`), your most recently played profile
+  (`<server>/user/profiles/<id>.json`), `BepInEx/LogOutput.log`, the newest client `traces.log` (`Logs/log_<...>/`) and
+  the ModPulse summary. They're copied to a temporary folder first, so logs that are still open can be pasted. If the
+  clipboard can't hold files (some Linux desktops), that folder opens instead. Your profile includes your account
+  name.
+
+## Fika headless
+
+When Fika is installed, mods on the community headless list ([community/headless-mods.json](community/headless-mods.json))
+get a pill: **Headless** (also install it on your Fika headless client, e.g. AI mods like SAIN, BigBrain and
+Waypoints) or **Not on headless** (the headless client doesn't need it). Type "headless" in the All mods filter to list
+them. Suggest more with the *Suggest headless mods* issue form.
 
 ## Supported SPT versions
 
@@ -177,13 +201,14 @@ dotnet build ModPulse.slnx
 dotnet test ModPulse.slnx
 dotnet publish src/ModPulseCLI/ModPulseCLI.csproj -c Release -r win-x64
 dotnet publish src/ModPulseGUI/ModPulseGUI.csproj -c Release -r win-x64
+dotnet publish src/ModPulseGUI/ModPulseGUI.csproj -c Release -r linux-x64
 ```
 
-`publish` with `-r` produces one standalone single-file exe per front end, plus a zip of it. `build` and `test` stay
+`publish` with `-r` produces one standalone single-file executable per front end (plus a zip of the Windows ones). `build` and `test` stay
 framework-dependent. The bundled runtime is needed because SPT 4.1 server mods are built for .NET 10 and ModPulse
 loads them to read their metadata.
 
-Layout: `src/ModPulse.Core` (all checking logic), `src/ModPulseCLI` (Spectre.Console), `src/ModPulseGUI` (WPF),
+Layout: `src/ModPulse.Core` (all checking logic), `src/ModPulseCLI` (Spectre.Console), `src/ModPulseGUI` (Avalonia, Windows and Linux),
 `tests/`.
 
 The GUI's colors come from `src/ModPulseGUI/Themes/Colors.default.xaml`. A personal palette with the same keys can go in
@@ -198,8 +223,9 @@ git tag -s v1.2.3 -m "ModPulse 1.2.3"
 git push origin v1.2.3
 ```
 
-The workflow runs the tests, publishes both exes stamped with the tag's version, and creates a GitHub release with
-both zips and auto-generated notes. A tag with a suffix (`v1.2.3-beta.1`) becomes a pre-release. The self-update
+The workflow runs the tests, publishes the Windows CLI and GUI and the Linux GUI (built on Linux, so it stays
+executable) stamped with the tag's version, and creates a GitHub release with `ModPulseCLI-win-x64.zip`,
+`ModPulseGUI-win-x64.zip`, `ModPulseGUI-linux-x64.tar.gz` and auto-generated notes. A tag with a suffix (`v1.2.3-beta.1`) becomes a pre-release. The self-update
 check reads the latest release's tag, so tags must look like `v1.2.3`. Release builds take their GUI palette from the
 `GUI_COLORS_XAML` repository secret (the contents of a `Colors.local.xaml`); without it they use the default palette.
 

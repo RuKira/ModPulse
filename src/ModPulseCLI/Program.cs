@@ -1,6 +1,7 @@
 using ModPulse.Configuration;
 using ModPulse.Extensions;
 using ModPulse.Models;
+using ModPulse.Services;
 using ModPulse.Services.Interfaces;
 using ModPulse.Utils;
 using Microsoft.Extensions.DependencyInjection;
@@ -39,6 +40,7 @@ public class Program
         ServiceProvider? serviceProvider = null;
         IIgnoredUpdateWorkflow? ignoredUpdateWorkflow = null;
         IReadOnlyList<Mod>? mods = null;
+        ModCheckResult? result = null;
 
         // Flags are handled here; the remaining argument (if any) is the SPT path.
         var refreshCache = args.Any(a => string.Equals(a, "--refresh", StringComparison.OrdinalIgnoreCase));
@@ -59,7 +61,8 @@ public class Program
             var applicationService = serviceProvider.GetRequiredService<IApplicationService>();
             ignoredUpdateWorkflow = serviceProvider.GetRequiredService<IIgnoredUpdateWorkflow>();
 
-            mods = (await applicationService.RunAsync(args, _cts.Token)).Mods;
+            result = await applicationService.RunAsync(args, _cts.Token);
+            mods = result.Mods;
 
             logger.LogInformation("ModPulse application completed successfully");
         }
@@ -79,6 +82,18 @@ public class Program
             _cts = null;
 
             AnsiConsole.WriteLine();
+
+            // Mods that aren't from the Forge void official support (SPT 4.0+).
+            if (result is not null && SupportPolicy.VoidSupportMods(result) is { Count: > 0 } voidMods)
+            {
+                AnsiConsole.MarkupLine(
+                    $"[red bold]{SupportPolicy.VoidSupportLabel}:[/] [red]{SupportPolicy.VoidSupportSentence(voidMods.Count).EscapeMarkup()}[/]"
+                );
+                AnsiConsole.MarkupLine(
+                    $"[grey]{string.Join(", ", voidMods.Select(m => m.DisplayName)).EscapeMarkup()}[/]"
+                );
+                AnsiConsole.WriteLine();
+            }
 
             AnsiConsole.MarkupLine($"[grey]ModPulse v{VersionInfo.SemVer} (build {VersionInfo.GitHash})[/]");
             AnsiConsole.MarkupLine($"[grey]Log file: {logFilePath}[/]");

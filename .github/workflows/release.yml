@@ -1,4 +1,5 @@
-# Builds ModPulseCLI and ModPulseGUI and publishes a GitHub release when a version tag is pushed.
+# Builds ModPulseCLI (Windows) and ModPulseGUI (Windows and Linux) and publishes a GitHub release when a version tag is
+# pushed.
 #
 #   git tag -s v1.0.1 -m "ModPulse 1.0.1"
 #   git push origin v1.0.1
@@ -19,7 +20,45 @@ permissions:
   contents: write
 
 jobs:
+  # The Linux GUI is built on Linux so its archive keeps the executable bit.
+  linux-gui:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Add the GUI palette (optional)
+        env:
+          COLORS: ${{ secrets.GUI_COLORS_XAML }}
+        run: |
+          if [ -n "$COLORS" ]; then
+            printf '%s' "$COLORS" > src/ModPulseGUI/Themes/Colors.local.xaml
+            echo "Using the palette from the GUI_COLORS_XAML secret."
+          else
+            echo "No GUI_COLORS_XAML secret; using Colors.default.xaml."
+          fi
+
+      - name: Publish ModPulseGUI for Linux
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          dotnet publish src/ModPulseGUI/ModPulseGUI.csproj -c Release -r linux-x64 -p:BuildVersion="$version" -o out
+          chmod +x out/ModPulseGUI-linux-x64
+          tar -czf ModPulseGUI-linux-x64.tar.gz -C out ModPulseGUI-linux-x64
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-gui
+          path: ModPulseGUI-linux-x64.tar.gz
+
   release:
+    needs: linux-gui
     runs-on: windows-latest
 
     steps:
@@ -68,6 +107,12 @@ jobs:
           dotnet publish src/ModPulseGUI/ModPulseGUI.csproj -c Release -r win-x64
           -p:BuildVersion=${{ steps.version.outputs.version }} -o release
 
+      - name: Get the Linux GUI
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-gui
+          path: release
+
       - name: Create the release
         shell: pwsh
         env:
@@ -77,6 +122,7 @@ jobs:
             "release", "create", "${{ github.ref_name }}",
             "release/ModPulseCLI-win-x64.zip",
             "release/ModPulseGUI-win-x64.zip",
+            "release/ModPulseGUI-linux-x64.tar.gz",
             "--title", "ModPulse ${{ steps.version.outputs.version }}",
             "--generate-notes",
             "--verify-tag"
