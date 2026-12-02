@@ -918,7 +918,7 @@ public sealed partial class MainViewModel : ObservableObject
                 labels.Add(file.Label);
             }
 
-            var summary = Path.Combine(folder, "modpulse-summary.md");
+            var summary = Path.Combine(folder, "modpulse-summary.txt");
             await File.WriteAllTextAsync(summary, BuildSummary());
             copied.Add(summary);
         }

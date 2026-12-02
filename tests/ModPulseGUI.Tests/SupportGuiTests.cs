@@ -128,7 +128,7 @@ public sealed class SupportGuiTests : IDisposable
 
         await vm.CopySupportFilesCommand.ExecuteAsync(null);
 
-        Assert.Equal(["LogOutput.log", "modpulse-summary.md"], _shell.CopiedFiles.Select(Path.GetFileName));
+        Assert.Equal(["LogOutput.log", "modpulse-summary.txt"], _shell.CopiedFiles.Select(Path.GetFileName));
         Assert.Equal("bepinex log", await File.ReadAllTextAsync(_shell.CopiedFiles[0]));
         Assert.Contains("Not found: Server log, Profile, Client log.", vm.Activity.Last().Text);
 
